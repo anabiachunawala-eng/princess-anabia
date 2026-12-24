@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient, type DatabaseProduct } from "@/lib/supabase";
-import { DEMO_PRODUCTS } from "@/lib/demoProducts";
 import AdminLoginForm from "@/components/admin/AdminLoginForm";
 import AdminProductsTable, { type AdminProductRow } from "@/components/admin/AdminProductsTable";
 

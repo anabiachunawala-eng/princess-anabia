@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import ShopCatalog from "@/components/ShopCatalog";
 import type { Product, DatabaseProduct } from "@/lib/supabase";
 import { createServerClient } from "@/lib/supabase";
+import { STORE_INFO } from "@/lib/storeConfig";
 
 import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/",
+  },
+};
 
 // Incremental Static Regeneration: cache page at edge and revalidate every 60 seconds
 export const revalidate = 60;
@@ -67,16 +75,16 @@ export default async function HomePage() {
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12 md:py-16 flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="max-w-[560px]">
             <span className="inline-block text-[11px] uppercase tracking-[0.18em] text-[var(--accent)] font-medium mb-3">
-              Curated Studio Archive
+              Wholesale &amp; Retail · Mumbra, Thane
             </span>
             <h1 className="font-serif text-[34px] md:text-[42px] text-[var(--ink)] leading-[1.12] font-normal text-balance">
-              Considered things for considered people
+              Electronics &amp; Everyday Home Appliances
             </h1>
           </div>
 
-          <div className="flex flex-col md:items-end gap-3 max-w-[300px]">
+          <div className="flex flex-col md:items-end gap-3 max-w-[340px]">
             <p className="text-[13px] leading-relaxed text-[var(--muted)] md:text-right">
-              Small-batch garments, stoneware, and quiet everyday objects crafted in natural tones.
+              Mixer grinders, ceiling &amp; table fans, gas stoves, induction cooktops, irons, kettles, hair dryers &amp; trimmers at trusted {STORE_INFO.name} pricing.
             </p>
             <div className="flex items-center gap-2" aria-hidden="true">
               <span className="w-2.5 h-2.5 rounded-full bg-[#4A6B53]" title="Clothing" />

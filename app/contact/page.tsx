@@ -159,6 +159,18 @@ export default function ContactPage() {
 
             <div className="pt-3 border-t border-[var(--line)] space-y-1.5 text-[13px]">
               <p className="text-[var(--muted)]">
+                Hours:{" "}
+                <span className="text-[var(--ink)]">
+                  {STORE_INFO.openingHours.regular}
+                </span>
+              </p>
+              <p className="text-[var(--muted)]">
+                Friday:{" "}
+                <span className="text-[var(--ink)]">
+                  {STORE_INFO.openingHours.friday.replace("Friday: ", "")}
+                </span>
+              </p>
+              <p className="text-[var(--muted)]">
                 GSTIN:{" "}
                 <span className="font-mono text-[var(--ink)] font-medium">
                   {STORE_INFO.gstin}

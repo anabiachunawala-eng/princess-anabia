@@ -59,7 +59,7 @@ export default function CartPage() {
                   Your cart is empty.
                 </p>
                 <p className="text-[13px] text-[var(--muted)] mb-6">
-                  Discover archival homewares, garments, and handcrafted objects.
+                  Browse electronics, kitchen essentials, and home appliances at wholesale &amp; retail prices.
                 </p>
                 <Link
                   href="/"
@@ -76,7 +76,7 @@ export default function CartPage() {
               </div>
             )}
 
-            {/* Archival Care Notes */}
+            {/* Order & Store Notes */}
             <div className="mt-8 pt-6 border-t border-[var(--line)] grid grid-cols-1 sm:grid-cols-2 gap-6">
               <div className="flex items-start gap-3">
                 <svg
@@ -94,10 +94,10 @@ export default function CartPage() {
                 </svg>
                 <div className="flex flex-col">
                   <span className="text-[13px] font-medium text-[var(--ink)]">
-                    Plastic-free packaging
+                    Secure transit packing
                   </span>
                   <p className="text-[12px] text-[var(--muted)] mt-0.5">
-                    Shipped in recyclable unbleached paper boxes and vegetal water-based ink tape.
+                    Appliances and electronics are packed safely for both local and outstation dispatch.
                   </p>
                 </div>
               </div>
@@ -118,10 +118,10 @@ export default function CartPage() {
                 </svg>
                 <div className="flex flex-col">
                   <span className="text-[13px] font-medium text-[var(--ink)]">
-                    Direct provenance
+                    Wholesale &amp; retail support
                   </span>
                   <p className="text-[12px] text-[var(--muted)] mt-0.5">
-                    Small-batch production directly supporting regional master weavers and potters.
+                    Direct billing with GST invoice from Princess Anabia, Mumbra, Thane.
                   </p>
                 </div>
               </div>

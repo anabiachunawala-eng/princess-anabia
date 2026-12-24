@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient, type DatabaseProduct, type Product } from "@/lib/supabase";
-import { DEMO_PRODUCTS } from "@/lib/demoProducts";
 
 export async function GET(
   request: NextRequest,
@@ -38,15 +37,6 @@ export async function GET(
         created_at: item.created_at,
       };
       return NextResponse.json(product);
-    }
-
-    // Fallback: check DEMO_PRODUCTS by id or matching name/slug
-    const fallback = DEMO_PRODUCTS.find(
-      (p) => p.id === id || p.name.toLowerCase().replace(/\s+/g, "-") === id
-    );
-
-    if (fallback) {
-      return NextResponse.json(fallback);
     }
 
     return NextResponse.json({ error: "Product not found" }, { status: 404 });

@@ -4,7 +4,6 @@ import { createServerClient } from "@/lib/supabase";
 import resend from "@/lib/resend";
 import { generateOrderPdf } from "@/lib/generateOrderPdf";
 import { ordersRateLimiter, getClientIp, checkRateLimit } from "@/lib/ratelimit";
-import { DEMO_PRODUCTS } from "@/lib/demoProducts";
 import { STORE_INFO } from "@/lib/storeConfig";
 
 // Sanitize email headers to prevent CRLF injection
@@ -150,7 +149,7 @@ export async function POST(request: NextRequest) {
     const safeCustomerName = sanitizeHeader(customer_name);
     const safeCompanyName = sanitizeHeader(company_name);
 
-    // 3. Server-side price verification against Supabase products & fallback catalog
+    // 3. Server-side price verification against Supabase products
     const supabase = createServerClient();
     const itemIds = items.map((i) => i.id);
     const { data: dbProducts } = await supabase
@@ -159,13 +158,6 @@ export async function POST(request: NextRequest) {
       .in("id", itemIds);
 
     const priceMap = new Map<string, number>();
-    for (const demo of DEMO_PRODUCTS) {
-      const priceNum =
-        typeof demo.price === "number"
-          ? demo.price
-          : parseFloat(String(demo.price).replace(/[^0-9.]/g, ""));
-      priceMap.set(demo.id, priceNum);
-    }
     if (dbProducts) {
       for (const p of dbProducts) {
         priceMap.set(p.id, Math.round(p.price / 100));
@@ -320,7 +312,7 @@ export async function POST(request: NextRequest) {
                                 Princess Anabia
                               </h1>
                               <p style="margin: 4px 0 0; font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #8A8780;">
-                                Archival Homewares & Objects
+                                Wholesale &amp; Retail Electronics &amp; Home Appliances
                               </p>
                             </td>
                             <td align="right" valign="top">
@@ -458,7 +450,7 @@ export async function POST(request: NextRequest) {
                     <tr>
                       <td style="padding: 24px 32px; background: #F9F8F6; border-top: 1px solid #E5E4E0; text-align: center;">
                         <p style="margin: 0 0 6px; font-size: 12px; color: #1A1A1A; font-weight: 500;">
-                          Princess Anabia — Minimalist Homewares &amp; Objects
+                          Princess Anabia — Wholesale &amp; Retail Electronics &amp; Home Appliances
                         </p>
                         <p style="margin: 0; font-size: 11px; color: #8A8780;">
                           Small-batch production • Direct provenance from regional master artisans • Plastic-free dispatch

@@ -79,30 +79,10 @@ export default function AdminProductsTable({
   const [products, setProducts] = useState<AdminProductRow[]>(initialProducts);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
     setProducts(initialProducts);
   }, [initialProducts]);
-
-  const handleSeed = async () => {
-    try {
-      setSeeding(true);
-      toast.loading("Restoring starter products...", { id: "seed-products" });
-      const res = await fetch("/api/admin/products/seed", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to seed products");
-      }
-      toast.success(data.message || "12 starter products restored!", { id: "seed-products" });
-      router.refresh();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error restoring products";
-      toast.error(msg, { id: "seed-products" });
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const filteredProducts = products.filter((p) => {
     if (!searchTerm.trim()) return true;
@@ -201,14 +181,6 @@ export default function AdminProductsTable({
                         >
                           + Add New Product
                         </Link>
-                        <button
-                          type="button"
-                          onClick={handleSeed}
-                          disabled={seeding}
-                          className="inline-flex items-center justify-center h-10 px-5 border border-[#E5E4E0] bg-white text-[#1A1A1A] text-[12px] font-medium uppercase tracking-wider hover:border-[#1A1A1A] transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          {seeding ? "Restoring..." : "Restore 12 Starter Products"}
-                        </button>
                       </div>
                     </div>
                   ) : (

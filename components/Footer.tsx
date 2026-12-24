@@ -18,6 +18,9 @@ export default function Footer() {
             <p className="text-[13px] text-[var(--muted)] leading-relaxed">
               {STORE_INFO.address}
             </p>
+            <p className="text-[12px] text-[var(--muted)]">
+              {STORE_INFO.openingHours.regular} · {STORE_INFO.openingHours.friday}
+            </p>
             <div className="pt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-[var(--muted)]">
               <span>
                 GSTIN: <span className="font-mono text-[var(--ink)]">{STORE_INFO.gstin}</span>

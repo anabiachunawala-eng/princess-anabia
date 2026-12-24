@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { createServerClient, type DatabaseProduct, type Product } from "@/lib/supabase";
-import { DEMO_PRODUCTS } from "@/lib/demoProducts";
 import ProductDetailClient from "@/components/ProductDetailClient";
+import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+import { isDummyImageUrl, STORE_INFO } from "@/lib/storeConfig";
 
 export const revalidate = 3600; // 1 hour ISR for product pages
 
@@ -21,8 +22,6 @@ export async function generateStaticParams() {
 
   return [];
 }
-
-import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,7 +75,7 @@ export async function generateMetadata({
   const product = await getProduct(id);
 
   if (!product) {
-    return { title: "Product Not Found — Princess Anabia" };
+    return { title: "Product Not Found" };
   }
 
   const formattedPrice =
@@ -84,14 +83,27 @@ export async function generateMetadata({
       ? product.price
       : `₹${product.price.toLocaleString("en-IN")}`;
 
+  const description =
+    product.description ||
+    `Buy ${product.name} (${formattedPrice}) — wholesale & retail electronics and home appliances at ${STORE_INFO.name}, Mumbra, Thane.`;
+
+  // Exclude placeholder/dummy image URLs from Open Graph SEO metadata
+  const ogImages =
+    product.image_url && !isDummyImageUrl(product.image_url)
+      ? [{ url: product.image_url, alt: product.name }]
+      : undefined;
+
   return {
-    title: `${product.name} — Princess Anabia`,
-    description: product.description || `${product.name} — ${formattedPrice}. Considered things for considered people.`,
+    title: product.name,
+    description,
+    alternates: {
+      canonical: `/product/${product.id}`,
+    },
     openGraph: {
-      title: `${product.name} — Princess Anabia`,
-      description: product.description || `${product.name} — ${formattedPrice}`,
-      images: product.image_url ? [{ url: product.image_url }] : [],
+      title: `${product.name} — ${STORE_INFO.name}`,
+      description,
       url: `/product/${product.id}`,
+      ...(ogImages ? { images: ogImages } : {}),
     },
   };
 }
@@ -108,5 +120,43 @@ export default async function ProductDetailPage({
     notFound();
   }
 
-  return <ProductDetailClient product={product} />;
+  const priceRupees =
+    typeof product.price_in_paise === "number"
+      ? Math.round(product.price_in_paise / 100)
+      : parseInt(String(product.price).replace(/[^\d]/g, ""), 10) || 0;
+
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description:
+      product.description ||
+      `${product.name} — available for wholesale & retail at ${STORE_INFO.name}, Mumbra, Thane.`,
+    ...(product.image_url && !isDummyImageUrl(product.image_url)
+      ? { image: [product.image_url] }
+      : {}),
+    offers: {
+      "@type": "Offer",
+      url: `${STORE_INFO.siteUrl}/product/${product.id}`,
+      priceCurrency: "INR",
+      price: priceRupees,
+      availability:
+        typeof product.stock === "number" && product.stock <= 0
+          ? "https://schema.org/OutOfStock"
+          : "https://schema.org/InStock",
+      seller: {
+        "@id": `${STORE_INFO.siteUrl}/#store`,
+      },
+    },
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+      />
+      <ProductDetailClient product={product} />
+    </>
+  );
 }

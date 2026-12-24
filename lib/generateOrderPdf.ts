@@ -58,8 +58,8 @@ export function generateOrderPdf(data: OrderPdfData): Promise<Buffer> {
       .fontSize(8)
       .font("Helvetica")
       .fillColor(mutedColor)
-      .text("ARCHIVAL HOMEWARES & HANDCRAFTED OBJECTS", 45, 72, {
-        characterSpacing: 1.5,
+      .text("WHOLESALE & RETAIL ELECTRONICS & HOME APPLIANCES", 45, 72, {
+        characterSpacing: 1.2,
       });
 
     // Right-aligned order title & details
