@@ -29,8 +29,9 @@ yarn-error.log*
 .env.test.local
 .env.production.local
 
-# Vercel
+# Vercel & Netlify
 .vercel
+.netlify
 
 # TypeScript
 *.tsbuildinfo
@@ -39,3 +40,6 @@ next-env.d.ts
 # Documentation & Code Logic Reference
 codelogic.md
 
+
+# Local Netlify folder
+.netlify
