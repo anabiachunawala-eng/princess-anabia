@@ -109,3 +109,19 @@ create policy "Allow public insert on quotes"
   on public.quotes
   for insert
   with check (true);
+
+-- ==============================================================================
+-- 5. Explicit schema & Data API grants (RLS still enforces per-row access)
+-- ==============================================================================
+
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select on table public.products to anon, authenticated;
+grant insert on table public.inquiries to anon, authenticated;
+grant insert on table public.orders to anon, authenticated;
+grant insert on table public.quotes to anon, authenticated;
+
+grant all privileges on table public.products to service_role;
+grant all privileges on table public.inquiries to service_role;
+grant all privileges on table public.orders to service_role;
+grant all privileges on table public.quotes to service_role;
