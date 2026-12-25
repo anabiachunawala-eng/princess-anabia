@@ -5,11 +5,14 @@ import Link from "next/link";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { useRouter } from "next/navigation";
+import { DEFAULT_CATEGORIES, mergeUniqueCategories } from "@/lib/categories";
+import { formatInr, getDiscountPercent } from "@/lib/pricing";
 
 export interface AdminProductRow {
   id: string;
   name: string;
   price: number; // in paise (e.g. 280000)
+  mrp?: number | null; // optional M.R.P. in paise
   category: string;
   image_url: string | null;
   stock: number;
@@ -79,12 +82,24 @@ export default function AdminProductsTable({
   const [products, setProducts] = useState<AdminProductRow[]>(initialProducts);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
 
   useEffect(() => {
     setProducts(initialProducts);
   }, [initialProducts]);
 
+  const categoryOptions = mergeUniqueCategories(
+    [...DEFAULT_CATEGORIES],
+    products.map((p) => p.category)
+  );
+
   const filteredProducts = products.filter((p) => {
+    if (
+      categoryFilter !== "all" &&
+      p.category.trim().toLowerCase() !== categoryFilter.toLowerCase()
+    ) {
+      return false;
+    }
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
     return (
@@ -135,7 +150,20 @@ export default function AdminProductsTable({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter products by category"
+            className="h-10 px-3 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] rounded-none cursor-pointer"
+          >
+            <option value="all">All Categories</option>
+            {categoryOptions.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
           <input
             type="text"
             placeholder="Search products..."
@@ -183,14 +211,28 @@ export default function AdminProductsTable({
                         </Link>
                       </div>
                     </div>
+                  ) : searchTerm.trim() ? (
+                    <p className="text-[#8A8780] py-4">
+                      No products matching &quot;{searchTerm}&quot;.
+                    </p>
                   ) : (
-                    <p className="text-[#8A8780] py-4">No products matching &quot;{searchTerm}&quot;.</p>
+                    <p className="text-[#8A8780] py-4">
+                      No products in &quot;{categoryFilter}&quot; category.
+                    </p>
                   )}
                 </td>
               </tr>
             ) : (
               filteredProducts.map((p) => {
                 const priceRupees = Math.round(p.price / 100);
+                const mrpRupees =
+                  typeof p.mrp === "number" && p.mrp > p.price
+                    ? Math.round(p.mrp / 100)
+                    : null;
+                const discountPercent = getDiscountPercent(
+                  priceRupees,
+                  mrpRupees
+                );
                 const isOutOfStock = p.stock === 0;
                 const isLowStock = p.stock > 0 && p.stock < 5;
 
@@ -221,7 +263,17 @@ export default function AdminProductsTable({
 
                     {/* Price */}
                     <td className="py-3 px-4 font-medium">
-                      ₹{priceRupees.toLocaleString("en-IN")}
+                      <div>{formatInr(priceRupees)}</div>
+                      {mrpRupees && discountPercent && (
+                        <div className="text-[11px] font-normal text-[#8A8780] whitespace-nowrap mt-0.5">
+                          <span className="line-through">
+                            MRP {formatInr(mrpRupees)}
+                          </span>{" "}
+                          <span className="text-[#CC0C39] font-medium">
+                            (-{discountPercent}%)
+                          </span>
+                        </div>
+                      )}
                     </td>
 
                     {/* Stock */}

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient } from "@/lib/supabase";
 import { validateAndNormalizeProductPayload } from "@/lib/validateProductPayload";
+import { ensureCategoryExists } from "@/lib/categories";
 
 interface RouteProps {
   params: Promise<{ id: string }>;
@@ -34,10 +35,16 @@ export async function PUT(request: NextRequest, { params }: RouteProps) {
       return NextResponse.json({ error: validated.error }, { status: 400 });
     }
 
+    const canonicalCategory = await ensureCategoryExists(validated.data.category);
+    const updatePayload = {
+      ...validated.data,
+      category: canonicalCategory,
+    };
+
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from("products")
-      .update(validated.data)
+      .update(updatePayload)
       .eq("id", id)
       .select()
       .single();

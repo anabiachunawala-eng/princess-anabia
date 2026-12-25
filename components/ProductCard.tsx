@@ -8,10 +8,14 @@ import type { Product } from "@/lib/supabase";
 import { useCartStore } from "@/store/cartStore";
 import { getCategoryTheme, SOLID_BLUR_DATA_URL } from "@/lib/categoryTheme";
 
+import { getProductPricing } from "@/lib/pricing";
+
 export interface ProductCardProps {
   id?: string;
   name?: string;
   price?: string | number;
+  mrp?: string | number;
+  mrp_in_paise?: number;
   category?: string;
   image_url?: string;
   specs?: string;
@@ -25,6 +29,8 @@ export default function ProductCard(props: ProductCardProps) {
   const id = props.id ?? props.product?.id ?? "";
   const name = props.name ?? props.product?.name ?? "";
   const price = props.price ?? props.product?.price ?? 0;
+  const mrp = props.mrp ?? props.product?.mrp;
+  const mrp_in_paise = props.mrp_in_paise ?? props.product?.mrp_in_paise;
   const category = props.category ?? props.product?.category ?? "";
   const image_url = props.image_url ?? props.product?.image_url ?? "";
   const specs = props.specs ?? props.product?.specs;
@@ -53,15 +59,8 @@ export default function ProductCard(props: ProductCardProps) {
     }
   };
 
-  const numericPrice =
-    typeof price === "number"
-      ? price
-      : parseInt(price.replace(/[^\d]/g, ""), 10) || 0;
-
-  const formattedPrice =
-    typeof price === "string"
-      ? price
-      : `₹${price.toLocaleString("en-IN")}`;
+  const { numericPrice, formattedPrice, formattedMrp, discountPercent } =
+    getProductPricing(price, mrp, mrp_in_paise);
 
   const isOutOfStock = stock !== undefined && stock <= 0;
   // First product loads eagerly for LCP; rest load lazily to avoid bandwidth starvation
@@ -158,13 +157,27 @@ export default function ProductCard(props: ProductCardProps) {
         prefetch={false}
         className="pt-4 pb-1 flex flex-col gap-2 block cursor-pointer"
       >
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 className="font-serif text-[17px] sm:text-[18px] text-[var(--ink)] font-normal truncate group-hover:text-[var(--accent)] transition-colors">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="font-serif text-[17px] sm:text-[18px] text-[var(--ink)] font-normal truncate group-hover:text-[var(--accent)] transition-colors min-w-0 flex-1">
             {name}
           </h2>
-          <span className="text-[14px] text-[var(--ink)] font-medium whitespace-nowrap">
-            {formattedPrice}
-          </span>
+          <div className="flex flex-col items-end shrink-0 text-right leading-tight">
+            <div className="flex items-baseline gap-1.5">
+              {discountPercent && (
+                <span className="text-[11px] font-medium text-[#CC0C39]">
+                  -{discountPercent}%
+                </span>
+              )}
+              <span className="text-[14px] text-[var(--ink)] font-medium whitespace-nowrap">
+                {formattedPrice}
+              </span>
+            </div>
+            {formattedMrp && (
+              <span className="text-[11px] text-[var(--muted)] whitespace-nowrap mt-0.5">
+                M.R.P: <span className="line-through">{formattedMrp}</span>
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex items-center justify-between gap-3">
           {category && (

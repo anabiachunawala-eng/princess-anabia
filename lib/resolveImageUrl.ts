@@ -1,5 +1,6 @@
 import https from "https";
 import { extractProductImages, type DatabaseProduct, type Product } from "./supabase";
+import { formatInr } from "./pricing";
 
 /**
  * Resolves indirect or page image links (e.g. ImgBB viewer links) to direct image URLs.
@@ -136,6 +137,10 @@ export async function resolveProductImageList(
  */
 export async function formatDatabaseProduct(item: DatabaseProduct): Promise<Product> {
   const rupees = Math.round(item.price / 100);
+  const mrpRupees =
+    typeof item.mrp === "number" && item.mrp > 0
+      ? Math.round(item.mrp / 100)
+      : null;
   const { images, image_url } = await resolveProductImageList(
     item.images,
     item.image_url
@@ -144,8 +149,11 @@ export async function formatDatabaseProduct(item: DatabaseProduct): Promise<Prod
   return {
     id: item.id,
     name: item.name,
-    price: `₹${rupees.toLocaleString("en-IN")}`,
+    price: formatInr(rupees),
     price_in_paise: item.price,
+    ...(mrpRupees
+      ? { mrp: formatInr(mrpRupees), mrp_in_paise: item.mrp as number }
+      : {}),
     category: item.category,
     image_url: image_url || "",
     images,

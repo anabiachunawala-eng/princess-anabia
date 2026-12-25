@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 
 // Assuming Product type is defined here
+import { getProductPricing } from "@/lib/pricing";
+
 export interface Product {
   id: string;
   name: string;
   price: number | string;
+  mrp?: number | string;
+  mrp_in_paise?: number;
   category: string;
   image_url: string;
   description?: string;
@@ -192,8 +196,31 @@ export default function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
                       <span className="text-[14px] text-[var(--ink)] group-hover:underline underline-offset-2">{product.name}</span>
                       <span className="text-[12px] text-[var(--muted)] uppercase tracking-wider">{product.category}</span>
                     </div>
-                    <div className="text-[13px] text-[var(--ink)]">
-                      {formatPrice(product.price)}
+                    <div className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-[var(--ink)]">
+                      {(() => {
+                        const pricing = getProductPricing(
+                          product.price,
+                          product.mrp,
+                          product.mrp_in_paise
+                        );
+                        return (
+                          <>
+                            <span className="font-medium">
+                              {pricing.formattedPrice || formatPrice(product.price)}
+                            </span>
+                            {pricing.formattedMrp && (
+                              <span className="text-[11px] text-[var(--muted)] line-through">
+                                {pricing.formattedMrp}
+                              </span>
+                            )}
+                            {pricing.discountPercent && (
+                              <span className="text-[11px] font-medium text-[#B12704]">
+                                (-{pricing.discountPercent}%)
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}

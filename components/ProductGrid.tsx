@@ -125,6 +125,8 @@ export default function ProductGrid({
             id={product.id}
             name={product.name}
             price={product.price}
+            mrp={product.mrp}
+            mrp_in_paise={product.mrp_in_paise}
             category={product.category}
             image_url={product.image_url}
             specs={product.specs}

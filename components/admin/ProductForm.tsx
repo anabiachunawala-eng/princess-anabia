@@ -6,11 +6,18 @@ import Link from "next/link";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { extractProductImages } from "@/lib/supabase";
+import {
+  DEFAULT_CATEGORIES,
+  mergeUniqueCategories,
+  normalizeCategoryName,
+} from "@/lib/categories";
+import { formatInr, getDiscountPercent, paiseToRupees } from "@/lib/pricing";
 
 interface ProductFormData {
   name: string;
   price: number | string; // in rupees for UI
-  category: "clothing" | "accessories" | "home" | "care";
+  mrp: number | string; // optional M.R.P. in rupees for UI
+  category: string;
   stock: number | string;
   description: string;
   images: string[];
@@ -19,9 +26,11 @@ interface ProductFormData {
 interface ProductFormProps {
   mode: "new" | "edit";
   productId?: string;
+  availableCategories?: string[];
   initialData?: {
     name?: string;
     price?: number; // can be in paise or rupees
+    mrp?: number | null; // can be in paise or rupees
     category?: string;
     stock?: number;
     description?: string;
@@ -33,27 +42,45 @@ interface ProductFormProps {
 export default function ProductForm({
   mode,
   productId,
+  availableCategories,
   initialData,
 }: ProductFormProps) {
   const router = useRouter();
 
-  // If editing and price was in paise (e.g. >= 1000 and integer), convert to rupees for display
-  const initialRupees =
-    initialData?.price !== undefined
-      ? initialData.price > 500 && initialData.price % 100 === 0
-        ? Math.round(initialData.price / 100)
-        : initialData.price
-      : "";
+  // Convert stored paise back into rupees for display
+  const initialRupees = paiseToRupees(initialData?.price) ?? "";
+  const initialMrpRupees = paiseToRupees(initialData?.mrp) ?? "";
+
+  const initialCategories = mergeUniqueCategories(
+    availableCategories || [],
+    [...DEFAULT_CATEGORIES],
+    initialData?.category ? [initialData.category] : []
+  );
+
+  const initialNormalizedCategory = normalizeCategoryName(initialData?.category);
+  const initialMatchedCategory = initialNormalizedCategory
+    ? initialCategories.find(
+        (c) => c.toLowerCase() === initialNormalizedCategory.toLowerCase()
+      ) || initialNormalizedCategory
+    : initialCategories.find((c) => c.toLowerCase() === "home") ||
+      initialCategories[0] ||
+      "Home";
 
   const initialImages = extractProductImages(
     initialData?.image_url,
     initialData?.images
   );
 
+  const [categories, setCategories] = useState<string[]>(initialCategories);
+  const [showCustomCategoryInput, setShowCustomCategoryInput] = useState(false);
+  const [customCategoryInput, setCustomCategoryInput] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+
   const [formData, setFormData] = useState<ProductFormData>({
     name: initialData?.name || "",
     price: initialRupees,
-    category: (initialData?.category as ProductFormData["category"]) || "home",
+    mrp: initialMrpRupees,
+    category: initialMatchedCategory,
     stock: initialData?.stock !== undefined ? initialData.stock : 10,
     description: initialData?.description || "",
     images: initialImages,
@@ -253,7 +280,29 @@ export default function ProductForm({
 
     const numPrice = Number(formData.price);
     if (isNaN(numPrice) || numPrice <= 0) {
-      setInlineError("Please enter a valid price in ₹ greater than 0.");
+      setInlineError("Please enter a valid selling price in ₹ greater than 0.");
+      return;
+    }
+
+    let mrpPayload: number | null = null;
+    if (String(formData.mrp).trim() !== "") {
+      const numMrp = Number(formData.mrp);
+      if (isNaN(numMrp) || numMrp <= 0) {
+        setInlineError(
+          "Please enter a valid M.R.P. in ₹ greater than 0, or leave it blank."
+        );
+        return;
+      }
+      if (numMrp <= numPrice) {
+        setInlineError("M.R.P. must be greater than selling price.");
+        return;
+      }
+      mrpPayload = numMrp;
+    }
+
+    const selectedCategory = normalizeCategoryName(formData.category);
+    if (!selectedCategory) {
+      setInlineError("Please select or create a category.");
       return;
     }
 
@@ -285,7 +334,8 @@ export default function ProductForm({
         body: JSON.stringify({
           name: formData.name.trim(),
           price: numPrice, // backend converts rupees to paise
-          category: formData.category,
+          mrp: mrpPayload, // backend converts rupees to paise (or stores null)
+          category: selectedCategory,
           stock: numStock,
           description: formData.description.trim(),
           images: finalImages,
@@ -309,6 +359,69 @@ export default function ProductForm({
       setSaving(false);
     }
   };
+
+  const handleAddCustomCategory = async () => {
+    const normalized = normalizeCategoryName(customCategoryInput);
+    if (!normalized) {
+      toast.error("Please enter a category name.");
+      return;
+    }
+    if (normalized.length > 60) {
+      toast.error("Category name must be 60 characters or fewer.");
+      return;
+    }
+
+    const existing = categories.find(
+      (c) => c.toLowerCase() === normalized.toLowerCase()
+    );
+    if (existing) {
+      setFormData((prev) => ({ ...prev, category: existing }));
+      setCustomCategoryInput("");
+      setShowCustomCategoryInput(false);
+      toast.success(`Selected "${existing}"`);
+      return;
+    }
+
+    setAddingCategory(true);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: normalized }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to create category");
+      }
+
+      const createdName = normalizeCategoryName(data.category) || normalized;
+      const nextList = Array.isArray(data.categories)
+        ? mergeUniqueCategories(data.categories, [createdName])
+        : mergeUniqueCategories(categories, [createdName]);
+
+      setCategories(nextList);
+      setFormData((prev) => ({ ...prev, category: createdName }));
+      setCustomCategoryInput("");
+      setShowCustomCategoryInput(false);
+      toast.success(`Category "${createdName}" added`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to add category";
+      toast.error(msg);
+    } finally {
+      setAddingCategory(false);
+    }
+  };
+
+  const parsedPriceRupees = Number(formData.price);
+  const parsedMrpRupees =
+    String(formData.mrp).trim() !== "" ? Number(formData.mrp) : null;
+  const liveDiscountPercent =
+    !Number.isNaN(parsedPriceRupees) &&
+    parsedPriceRupees > 0 &&
+    parsedMrpRupees !== null &&
+    !Number.isNaN(parsedMrpRupees)
+      ? getDiscountPercent(parsedPriceRupees, parsedMrpRupees)
+      : null;
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -356,56 +469,151 @@ export default function ProductForm({
             />
           </div>
 
-          {/* Price & Category in 2 columns */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {/* Price */}
-            <div>
-              <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] mb-1.5 font-medium">
-                Price in ₹ *
-              </label>
-              <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8A8780]">
-                  ₹
-                </span>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  step="any"
-                  value={formData.price}
-                  onChange={(e) =>
-                    setFormData({ ...formData, price: e.target.value })
-                  }
-                  placeholder="2400"
-                  className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
-                />
+          {/* Selling Price & M.R.P. in 2 columns */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              {/* Selling Price */}
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] mb-1.5 font-medium">
+                  Selling Price in ₹ *
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8A8780]">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    step="any"
+                    value={formData.price}
+                    onChange={(e) =>
+                      setFormData({ ...formData, price: e.target.value })
+                    }
+                    placeholder="26497"
+                    className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
+                  />
+                </div>
+                <p className="text-[11px] text-[#8A8780] mt-1">
+                  Enter rupees. Stored automatically as paise.
+                </p>
               </div>
-              <p className="text-[11px] text-[#8A8780] mt-1">
-                Enter rupees (e.g. 2400). Stored automatically as paise.
-              </p>
+
+              {/* Optional M.R.P. */}
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] mb-1.5 font-medium">
+                  M.R.P. in ₹ (Optional)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8A8780]">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    value={formData.mrp}
+                    onChange={(e) =>
+                      setFormData({ ...formData, mrp: e.target.value })
+                    }
+                    placeholder="33999"
+                    className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
+                  />
+                </div>
+                <p className="text-[11px] text-[#8A8780] mt-1">
+                  Higher than price to display strikethrough M.R.P. &amp; % off.
+                </p>
+              </div>
             </div>
 
-            {/* Category */}
-            <div>
-              <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] mb-1.5 font-medium">
+            {liveDiscountPercent && parsedMrpRupees ? (
+              <div className="px-3.5 py-2.5 bg-[#F9F8F6] border border-[#E5E4E0] flex flex-wrap items-baseline gap-2.5 text-[13px]">
+                <span className="text-[11px] uppercase tracking-wider text-[#8A8780] mr-1">
+                  Live preview:
+                </span>
+                <span className="text-[#CC0C39] font-medium">
+                  -{liveDiscountPercent}%
+                </span>
+                <span className="text-[#1A1A1A] font-semibold text-[16px]">
+                  {formatInr(parsedPriceRupees)}
+                </span>
+                <span className="text-[#8A8780] text-[12px]">
+                  M.R.P.:{" "}
+                  <span className="line-through">
+                    {formatInr(parsedMrpRupees)}
+                  </span>
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Category (with Custom Category Support) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] font-medium">
                 Category *
               </label>
-              <select
-                value={formData.category}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    category: e.target.value as ProductFormData["category"],
-                  })
-                }
-                className="w-full h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors cursor-pointer"
+              <button
+                type="button"
+                onClick={() => setShowCustomCategoryInput((prev) => !prev)}
+                className="text-[11px] text-[#1A1A1A] underline underline-offset-4 hover:text-[#666] transition-colors cursor-pointer"
               >
-                <option value="clothing">Clothing</option>
-                <option value="accessories">Accessories</option>
-                <option value="home">Home</option>
-                <option value="care">Care</option>
-              </select>
+                {showCustomCategoryInput ? "Close" : "+ Add custom category"}
+              </button>
             </div>
+            <select
+              value={formData.category}
+              onChange={(e) => {
+                if (e.target.value === "__custom__") {
+                  setShowCustomCategoryInput(true);
+                  return;
+                }
+                setFormData({
+                  ...formData,
+                  category: e.target.value,
+                });
+              }}
+              className="w-full h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors cursor-pointer"
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+              <option value="__custom__">+ Add custom category...</option>
+            </select>
+
+            {showCustomCategoryInput && (
+              <div className="mt-2.5 p-3 bg-[#F9F8F6] border border-[#E5E4E0] space-y-2">
+                <p className="text-[11px] text-[#8A8780] uppercase tracking-wider font-medium">
+                  New Custom Category
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customCategoryInput}
+                    onChange={(e) => setCustomCategoryInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomCategory();
+                      }
+                    }}
+                    placeholder="e.g. Home Appliances, Gift Sets, Luggage"
+                    maxLength={60}
+                    className="flex-1 h-10 px-3 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomCategory}
+                    disabled={addingCategory || !customCategoryInput.trim()}
+                    className="h-10 px-4 bg-[#1A1A1A] text-white text-[11px] uppercase tracking-wider font-medium hover:bg-[#333] transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  >
+                    {addingCategory ? "Adding..." : "Save Category"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stock Quantity */}

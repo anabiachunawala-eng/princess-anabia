@@ -1,15 +1,10 @@
 import { extractProductImages, type ProductCategory } from "./supabase";
 import { resolveProductImageList } from "./resolveImageUrl";
-
-const VALID_CATEGORIES: readonly ProductCategory[] = [
-  "clothing",
-  "accessories",
-  "home",
-  "care",
-];
+import { normalizeCategoryName } from "./categories";
 
 const MAX_IMAGES = 12;
 const MAX_IMAGE_URL_LENGTH = 1000;
+const MAX_CATEGORY_LENGTH = 60;
 
 export type ValidatedProductPayload =
   | {
@@ -17,6 +12,7 @@ export type ValidatedProductPayload =
       data: {
         name: string;
         price: number;
+        mrp: number | null;
         category: ProductCategory;
         stock: number;
         description: string | null;
@@ -27,14 +23,14 @@ export type ValidatedProductPayload =
   | { ok: false; error: string };
 
 /**
- * Validates and normalizes admin product create/update payloads, including multi-image arrays
- * and `image_url = images[0]` fallback for storefront cards and legacy consumers.
+ * Validates and normalizes admin product create/update payloads, including optional MRP,
+ * custom categories, multi-image arrays, and `image_url = images[0]` fallback.
  */
 export async function validateAndNormalizeProductPayload(
   body: Record<string, unknown>,
   defaultStock: number
 ): Promise<ValidatedProductPayload> {
-  const { name, price, category, stock, description, image_url, images } = body;
+  const { name, price, mrp, category, stock, description, image_url, images } = body;
 
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     return { ok: false, error: "Product name is required" };
@@ -72,12 +68,31 @@ export async function validateAndNormalizeProductPayload(
     return { ok: false, error: "Valid price in ₹ is required" };
   }
 
-  const normalizedCategory =
-    typeof category === "string" ? category.toLowerCase().trim() : "";
-  if (!VALID_CATEGORIES.includes(normalizedCategory as ProductCategory)) {
+  let mrpInPaise: number | null = null;
+  if (mrp !== undefined && mrp !== null && String(mrp).trim() !== "") {
+    const numericMrp = Number(mrp);
+    if (Number.isNaN(numericMrp) || numericMrp <= 0) {
+      return { ok: false, error: "M.R.P. must be a positive amount in ₹" };
+    }
+    if (numericMrp <= numericPrice) {
+      return {
+        ok: false,
+        error: "M.R.P. must be greater than the selling price",
+      };
+    }
+    mrpInPaise = Math.round(numericMrp * 100);
+  }
+
+  const normalizedCategory = normalizeCategoryName(
+    typeof category === "string" ? category : ""
+  );
+  if (!normalizedCategory) {
+    return { ok: false, error: "Category is required" };
+  }
+  if (normalizedCategory.length > MAX_CATEGORY_LENGTH) {
     return {
       ok: false,
-      error: "Invalid category. Must be Clothing, Accessories, Home, or Care.",
+      error: `Category name cannot exceed ${MAX_CATEGORY_LENGTH} characters`,
     };
   }
 
@@ -99,7 +114,8 @@ export async function validateAndNormalizeProductPayload(
     data: {
       name: name.trim(),
       price: Math.round(numericPrice * 100),
-      category: normalizedCategory as ProductCategory,
+      mrp: mrpInPaise,
+      category: normalizedCategory,
       stock: numericStock,
       description: typeof description === "string" ? description.trim() || null : null,
       image_url: resolved.image_url,

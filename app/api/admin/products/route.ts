@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient } from "@/lib/supabase";
 import { validateAndNormalizeProductPayload } from "@/lib/validateProductPayload";
+import { ensureCategoryExists } from "@/lib/categories";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,10 +20,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: validated.error }, { status: 400 });
     }
 
+    const canonicalCategory = await ensureCategoryExists(validated.data.category);
+    const insertPayload = {
+      ...validated.data,
+      category: canonicalCategory,
+    };
+
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from("products")
-      .insert(validated.data)
+      .insert(insertPayload)
       .select()
       .single();
 

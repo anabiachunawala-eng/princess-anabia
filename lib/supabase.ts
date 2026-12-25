@@ -1,11 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 
-export type ProductCategory = "clothing" | "accessories" | "home" | "care";
+export type ProductCategory = string;
 
 export interface DatabaseProduct {
   id: string;
   name: string;
   price: number; // Stored in paise, e.g. 280000 = ₹2,800.00
+  mrp?: number | null; // Optional M.R.P. stored in paise
   category: ProductCategory;
   image_url: string | null;
   images?: string[] | null;
@@ -20,6 +21,8 @@ export interface Product {
   name: string;
   price: string | number; // Formatted string, e.g. "₹2,800", or numeric rupees
   price_in_paise?: number;
+  mrp?: string | number;
+  mrp_in_paise?: number;
   category: ProductCategory;
   image_url: string;
   images?: string[];

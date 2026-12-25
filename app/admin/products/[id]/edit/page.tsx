@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient } from "@/lib/supabase";
 import ProductForm from "@/components/admin/ProductForm";
+import { getAdminCategories } from "@/lib/categories";
 
 interface EditProductPageProps {
   params: Promise<{ id: string }>;
@@ -45,5 +46,14 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
     notFound();
   }
 
-  return <ProductForm mode="edit" productId={id} initialData={product} />;
+  const categories = await getAdminCategories();
+
+  return (
+    <ProductForm
+      mode="edit"
+      productId={id}
+      initialData={product}
+      availableCategories={categories}
+    />
+  );
 }

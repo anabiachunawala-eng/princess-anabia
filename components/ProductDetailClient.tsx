@@ -8,6 +8,7 @@ import { extractProductImages, type Product } from "@/lib/supabase";
 import { useCartStore } from "@/store/cartStore";
 import OrderModal from "@/components/OrderModal";
 import { getCategoryTheme, SOLID_BLUR_DATA_URL } from "@/lib/categoryTheme";
+import { getProductPricing } from "@/lib/pricing";
 
 interface ProductDetailClientProps {
   product: Product;
@@ -93,10 +94,11 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
     setTimeout(() => setAdded(false), 1500);
   };
 
-  const formattedPrice =
-    typeof product.price === "string"
-      ? product.price
-      : `₹${product.price.toLocaleString("en-IN")}`;
+  const { formattedPrice, formattedMrp, discountPercent } = getProductPricing(
+    product.price,
+    product.mrp,
+    product.mrp_in_paise
+  );
 
   return (
     <div className="w-full">
@@ -231,10 +233,23 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               {product.name}
             </h1>
 
-            {/* Price */}
-            <p className="text-[18px] text-[var(--accent)] font-medium mt-3">
-              {formattedPrice}
-            </p>
+            {/* Price & MRP */}
+            <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
+              {discountPercent && (
+                <span className="text-[16px] text-[#CC0C39] font-medium">
+                  -{discountPercent}%
+                </span>
+              )}
+              <p className="text-[20px] sm:text-[22px] text-[var(--accent)] font-medium tracking-tight">
+                {formattedPrice}
+              </p>
+              {formattedMrp && (
+                <span className="text-[13px] text-[var(--muted)]">
+                  M.R.P:{" "}
+                  <span className="line-through">{formattedMrp}</span>
+                </span>
+              )}
+            </div>
 
             {/* Stock Status */}
             <div className="mt-4 flex items-center gap-2 text-[12px] text-[var(--muted)]">

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import ProductForm from "@/components/admin/ProductForm";
+import { getAdminCategories } from "@/lib/categories";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +13,7 @@ export default async function NewProductPage() {
     redirect("/admin");
   }
 
-  return <ProductForm mode="new" />;
+  const categories = await getAdminCategories();
+
+  return <ProductForm mode="new" availableCategories={categories} />;
 }

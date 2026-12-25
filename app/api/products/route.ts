@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
 
     // Filter by category if supplied and not "all"
     if (category && category !== "all") {
-      query = query.eq("category", category);
+      query = query.ilike("category", category.trim());
     }
 
     // Search by name, category, or description with smart length thresholds
