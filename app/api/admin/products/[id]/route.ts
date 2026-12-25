@@ -3,11 +3,13 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient } from "@/lib/supabase";
-import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+import { validateAndNormalizeProductPayload } from "@/lib/validateProductPayload";
 
 interface RouteProps {
   params: Promise<{ id: string }>;
 }
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function PUT(request: NextRequest, { params }: RouteProps) {
   try {
@@ -22,82 +24,20 @@ export async function PUT(request: NextRequest, { params }: RouteProps) {
       return NextResponse.json({ error: "Product ID is required" }, { status: 400 });
     }
 
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!UUID_REGEX.test(id)) {
       return NextResponse.json({ error: "Invalid product ID format" }, { status: 400 });
     }
 
     const body = await request.json().catch(() => ({}));
-    const { name, price, category, stock, description, image_url } = body;
-
-    if (!name || typeof name !== "string" || name.trim().length === 0) {
-      return NextResponse.json(
-        { error: "Product name is required" },
-        { status: 400 }
-      );
+    const validated = await validateAndNormalizeProductPayload(body, 0);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
-
-    if (name.trim().length > 150) {
-      return NextResponse.json(
-        { error: "Product name cannot exceed 150 characters" },
-        { status: 400 }
-      );
-    }
-
-    if (description && typeof description === "string" && description.length > 5000) {
-      return NextResponse.json(
-        { error: "Description cannot exceed 5,000 characters" },
-        { status: 400 }
-      );
-    }
-
-    if (image_url && typeof image_url === "string" && image_url.length > 1000) {
-      return NextResponse.json(
-        { error: "Image URL cannot exceed 1,000 characters" },
-        { status: 400 }
-      );
-    }
-
-    const numericPrice = Number(price);
-    if (isNaN(numericPrice) || numericPrice <= 0) {
-      return NextResponse.json(
-        { error: "Valid price in ₹ is required" },
-        { status: 400 }
-      );
-    }
-
-    const validCategories = ["clothing", "accessories", "home", "care"];
-    const normalizedCategory = (category || "").toLowerCase().trim();
-    if (!validCategories.includes(normalizedCategory)) {
-      return NextResponse.json(
-        { error: "Invalid category. Must be Clothing, Accessories, Home, or Care." },
-        { status: 400 }
-      );
-    }
-
-    const numericStock = stock !== undefined && stock !== null ? parseInt(String(stock), 10) : 0;
-    if (isNaN(numericStock) || numericStock < 0) {
-      return NextResponse.json(
-        { error: "Stock must be a non-negative number" },
-        { status: 400 }
-      );
-    }
-
-    const priceInPaise = Math.round(numericPrice * 100);
-
-    const resolvedImageUrl = await resolveDirectImageUrl(image_url);
 
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from("products")
-      .update({
-        name: name.trim(),
-        price: priceInPaise,
-        category: normalizedCategory,
-        stock: numericStock,
-        description: description?.trim() || null,
-        image_url: resolvedImageUrl || null,
-      })
+      .update(validated.data)
       .eq("id", id)
       .select()
       .single();
@@ -111,6 +51,7 @@ export async function PUT(request: NextRequest, { params }: RouteProps) {
     try {
       revalidatePath("/");
       revalidatePath(`/product/${id}`);
+      revalidatePath("/sitemap.xml");
       revalidateTag("products");
     } catch (e) {
       console.warn("Revalidation warning:", e);
@@ -137,7 +78,6 @@ export async function DELETE(request: NextRequest, { params }: RouteProps) {
       return NextResponse.json({ error: "Product ID is required" }, { status: 400 });
     }
 
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     // If it's not a valid UUID (e.g. legacy demo product "item-1"), it is not in the database anyway
     if (!UUID_REGEX.test(id)) {
       return NextResponse.json({ success: true, message: "Item removed" });
@@ -158,6 +98,7 @@ export async function DELETE(request: NextRequest, { params }: RouteProps) {
     try {
       revalidatePath("/");
       revalidatePath(`/product/${id}`);
+      revalidatePath("/sitemap.xml");
       revalidateTag("products");
     } catch (e) {
       console.warn("Revalidation warning:", e);

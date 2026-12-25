@@ -1,4 +1,5 @@
 import https from "https";
+import { extractProductImages, type DatabaseProduct, type Product } from "./supabase";
 
 /**
  * Resolves indirect or page image links (e.g. ImgBB viewer links) to direct image URLs.
@@ -104,4 +105,53 @@ export async function resolveDirectImageUrl(url?: string | null): Promise<string
   }
 
   return trimmed;
+}
+
+/**
+ * Normalizes, resolves, and deduplicates an array of product image URLs alongside a fallback `image_url`.
+ */
+export async function resolveProductImageList(
+  rawImages?: unknown,
+  fallbackImageUrl?: string | null
+): Promise<{ images: string[]; image_url: string | null }> {
+  const candidates = extractProductImages(fallbackImageUrl, rawImages);
+  const resolved = await Promise.all(
+    candidates.map(async (url) => {
+      if (url.includes("ibb.co") && !url.includes("i.ibb.co")) {
+        return resolveDirectImageUrl(url);
+      }
+      return url;
+    })
+  );
+
+  const unique = extractProductImages(null, resolved);
+  return {
+    images: unique,
+    image_url: unique[0] || null,
+  };
+}
+
+/**
+ * Maps a raw Supabase `products` row into a storefront `Product` with formatted INR pricing and gallery array.
+ */
+export async function formatDatabaseProduct(item: DatabaseProduct): Promise<Product> {
+  const rupees = Math.round(item.price / 100);
+  const { images, image_url } = await resolveProductImageList(
+    item.images,
+    item.image_url
+  );
+
+  return {
+    id: item.id,
+    name: item.name,
+    price: `₹${rupees.toLocaleString("en-IN")}`,
+    price_in_paise: item.price,
+    category: item.category,
+    image_url: image_url || "",
+    images,
+    stock: item.stock,
+    specs: item.specs ?? undefined,
+    description: item.description ?? undefined,
+    created_at: item.created_at,
+  };
 }

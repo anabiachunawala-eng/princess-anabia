@@ -1,12 +1,17 @@
 import { createClient } from "@supabase/supabase-js";
 
+export type ProductCategory = "clothing" | "accessories" | "home" | "care";
+
 export interface DatabaseProduct {
   id: string;
   name: string;
   price: number; // Stored in paise, e.g. 280000 = ₹2,800.00
-  category: "clothing" | "accessories" | "home" | "care";
+  category: ProductCategory;
   image_url: string | null;
+  images?: string[] | null;
   stock: number;
+  specs?: string | null;
+  description?: string | null;
   created_at: string;
 }
 
@@ -15,8 +20,9 @@ export interface Product {
   name: string;
   price: string | number; // Formatted string, e.g. "₹2,800", or numeric rupees
   price_in_paise?: number;
-  category: "clothing" | "accessories" | "home" | "care";
+  category: ProductCategory;
   image_url: string;
+  images?: string[];
   stock?: number;
   specs?: string;
   description?: string;
@@ -32,6 +38,33 @@ export interface CartItem {
   specs?: string;
   image_url: string;
   quantity: number;
+}
+
+/**
+ * Normalizes and deduplicates product gallery images while preserving order
+ * and keeping backwards compatibility with legacy single `image_url` rows.
+ */
+export function extractProductImages(
+  imageUrl?: string | null,
+  images?: unknown
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  const list = [
+    ...(Array.isArray(images) ? images : []),
+    ...(imageUrl ? [imageUrl] : []),
+  ];
+
+  for (const item of list) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+
+  return result;
 }
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";

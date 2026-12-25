@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { createServerClient, type DatabaseProduct, type Product } from "@/lib/supabase";
+import {
+  createServerClient,
+  extractProductImages,
+  type DatabaseProduct,
+  type Product,
+} from "@/lib/supabase";
 import ProductDetailClient from "@/components/ProductDetailClient";
-import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+import { formatDatabaseProduct } from "@/lib/resolveImageUrl";
 import { isDummyImageUrl, STORE_INFO } from "@/lib/storeConfig";
 
 export const revalidate = 3600; // 1 hour ISR for product pages
@@ -40,24 +45,7 @@ const getProduct = cache(async (id: string): Promise<Product | null> => {
       .maybeSingle();
 
     if (!error && data) {
-      const item = data as DatabaseProduct & { description?: string; specs?: string };
-      const rupees = Math.round(item.price / 100);
-      let cleanUrl = item.image_url || "";
-      if (cleanUrl.includes("ibb.co") && !cleanUrl.includes("i.ibb.co")) {
-        cleanUrl = await resolveDirectImageUrl(cleanUrl);
-      }
-      return {
-        id: item.id,
-        name: item.name,
-        price: `₹${rupees.toLocaleString("en-IN")}`,
-        price_in_paise: item.price,
-        category: item.category,
-        image_url: cleanUrl,
-        stock: item.stock,
-        specs: item.specs,
-        description: item.description,
-        created_at: item.created_at,
-      };
+      return formatDatabaseProduct(data as DatabaseProduct);
     }
   } catch (err) {
     console.error("Failed to fetch product:", err);
@@ -65,6 +53,12 @@ const getProduct = cache(async (id: string): Promise<Product | null> => {
 
   return null;
 });
+
+function getSeoImages(product: Product): string[] {
+  return extractProductImages(product.image_url, product.images).filter(
+    (url) => !isDummyImageUrl(url)
+  );
+}
 
 export async function generateMetadata({
   params,
@@ -88,9 +82,10 @@ export async function generateMetadata({
     `Buy ${product.name} (${formattedPrice}) — wholesale & retail electronics and home appliances at ${STORE_INFO.name}, Mumbra, Thane.`;
 
   // Exclude placeholder/dummy image URLs from Open Graph SEO metadata
+  const validImages = getSeoImages(product);
   const ogImages =
-    product.image_url && !isDummyImageUrl(product.image_url)
-      ? [{ url: product.image_url, alt: product.name }]
+    validImages.length > 0
+      ? validImages.map((url) => ({ url, alt: product.name }))
       : undefined;
 
   return {
@@ -125,6 +120,8 @@ export default async function ProductDetailPage({
       ? Math.round(product.price_in_paise / 100)
       : parseInt(String(product.price).replace(/[^\d]/g, ""), 10) || 0;
 
+  const validImages = getSeoImages(product);
+
   const productJsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -132,9 +129,7 @@ export default async function ProductDetailPage({
     description:
       product.description ||
       `${product.name} — available for wholesale & retail at ${STORE_INFO.name}, Mumbra, Thane.`,
-    ...(product.image_url && !isDummyImageUrl(product.image_url)
-      ? { image: [product.image_url] }
-      : {}),
+    ...(validImages.length > 0 ? { image: validImages } : {}),
     offers: {
       "@type": "Offer",
       url: `${STORE_INFO.siteUrl}/product/${product.id}`,

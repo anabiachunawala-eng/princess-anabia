@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import toast from "react-hot-toast";
+import { extractProductImages } from "@/lib/supabase";
 
 interface ProductFormData {
   name: string;
@@ -12,7 +13,7 @@ interface ProductFormData {
   category: "clothing" | "accessories" | "home" | "care";
   stock: number | string;
   description: string;
-  image_url: string;
+  images: string[];
 }
 
 interface ProductFormProps {
@@ -25,6 +26,7 @@ interface ProductFormProps {
     stock?: number;
     description?: string;
     image_url?: string | null;
+    images?: string[] | null;
   };
 }
 
@@ -36,24 +38,31 @@ export default function ProductForm({
   const router = useRouter();
 
   // If editing and price was in paise (e.g. >= 1000 and integer), convert to rupees for display
-  const initialRupees = initialData?.price !== undefined
-    ? (initialData.price > 500 && initialData.price % 100 === 0
+  const initialRupees =
+    initialData?.price !== undefined
+      ? initialData.price > 500 && initialData.price % 100 === 0
         ? Math.round(initialData.price / 100)
-        : initialData.price)
-    : "";
+        : initialData.price
+      : "";
+
+  const initialImages = extractProductImages(
+    initialData?.image_url,
+    initialData?.images
+  );
 
   const [formData, setFormData] = useState<ProductFormData>({
     name: initialData?.name || "",
     price: initialRupees,
-    category: (initialData?.category as any) || "clothing",
+    category: (initialData?.category as ProductFormData["category"]) || "home",
     stock: initialData?.stock !== undefined ? initialData.stock : 10,
     description: initialData?.description || "",
-    image_url: initialData?.image_url || "",
+    images: initialImages,
   });
 
+  const [urlInput, setUrlInput] = useState("");
+  const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
-  const [imagePreviewError, setImagePreviewError] = useState(false);
 
   // Upload state
   const [uploading, setUploading] = useState(false);
@@ -61,66 +70,110 @@ export default function ProductForm({
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // ─── Image Upload ───────────────────────────────────────
-  const uploadFile = useCallback(async (file: File) => {
-    // Client-side validation
-    const allowed = ["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"];
-    if (!allowed.includes(file.type)) {
-      toast.error("Only JPEG, PNG, WebP, AVIF, and GIF files are allowed.");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error(`File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max: 10 MB`);
-      return;
-    }
-
-    setUploading(true);
-    setUploadProgress(10);
-    const toastId = "upload-img";
-    toast.loading("Uploading image...", { id: toastId });
-
-    try {
-      const body = new FormData();
-      body.append("file", file);
-
-      // Simulate progress while waiting for fetch
-      const progressInterval = setInterval(() => {
-        setUploadProgress((prev) => Math.min(prev + 8, 85));
-      }, 300);
-
-      const res = await fetch("/api/admin/upload", {
-        method: "POST",
-        body,
-      });
-
-      clearInterval(progressInterval);
-      setUploadProgress(90);
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || `Upload failed (${res.status})`);
-      }
-
-      const data = await res.json();
-      setUploadProgress(100);
-
-      setFormData((prev) => ({ ...prev, image_url: data.url }));
-      setImagePreviewError(false);
-
-      toast.success("Image uploaded!", { id: toastId });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Upload failed";
-      toast.error(msg, { id: toastId });
-    } finally {
-      setUploading(false);
-      setTimeout(() => setUploadProgress(0), 500);
-    }
+  const appendImages = useCallback((urls: string[]) => {
+    setFormData((prev) => ({
+      ...prev,
+      images: extractProductImages(null, [...prev.images, ...urls]),
+    }));
   }, []);
 
+  // ─── Multi-Image Upload ──────────────────────────────────
+  const uploadFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const allowed = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/avif",
+        "image/gif",
+      ];
+
+      const validFiles: File[] = [];
+      for (const file of files) {
+        if (!allowed.includes(file.type)) {
+          toast.error(`${file.name}: Only JPEG, PNG, WebP, AVIF, and GIF allowed.`);
+          continue;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          toast.error(
+            `${file.name}: Too large (${(file.size / 1024 / 1024).toFixed(1)} MB, max 10 MB).`
+          );
+          continue;
+        }
+        validFiles.push(file);
+      }
+
+      if (validFiles.length === 0) return;
+
+      setUploading(true);
+      setUploadProgress(10);
+      const toastId = "upload-img";
+      toast.loading(
+        validFiles.length === 1
+          ? "Uploading image..."
+          : `Uploading ${validFiles.length} images...`,
+        { id: toastId }
+      );
+
+      const uploadedUrls: string[] = [];
+      let failedCount = 0;
+
+      try {
+        for (let i = 0; i < validFiles.length; i++) {
+          const file = validFiles[i];
+          const body = new FormData();
+          body.append("file", file);
+
+          const res = await fetch("/api/admin/upload", {
+            method: "POST",
+            body,
+          });
+
+          if (!res.ok) {
+            failedCount++;
+            const data = await res.json().catch(() => ({}));
+            toast.error(`${file.name}: ${data.error || `Upload failed (${res.status})`}`);
+          } else {
+            const data = await res.json();
+            if (data.url) {
+              uploadedUrls.push(data.url);
+            }
+          }
+
+          setUploadProgress(Math.round(((i + 1) / validFiles.length) * 100));
+        }
+
+        if (uploadedUrls.length > 0) {
+          appendImages(uploadedUrls);
+          toast.success(
+            failedCount > 0
+              ? `Uploaded ${uploadedUrls.length} image(s) (${failedCount} failed)`
+              : uploadedUrls.length === 1
+              ? "Image uploaded!"
+              : `${uploadedUrls.length} images uploaded!`,
+            { id: toastId }
+          );
+        } else {
+          toast.error("No images could be uploaded.", { id: toastId });
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Upload failed";
+        toast.error(msg, { id: toastId });
+      } finally {
+        setUploading(false);
+        setTimeout(() => setUploadProgress(0), 500);
+      }
+    },
+    [appendImages]
+  );
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) uploadFile(file);
-    // Reset so the same file can be re-selected
+    if (e.target.files && e.target.files.length > 0) {
+      uploadFiles(e.target.files);
+    }
     e.target.value = "";
   };
 
@@ -129,10 +182,11 @@ export default function ProductForm({
       e.preventDefault();
       e.stopPropagation();
       setDragOver(false);
-      const file = e.dataTransfer.files?.[0];
-      if (file) uploadFile(file);
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        uploadFiles(e.dataTransfer.files);
+      }
     },
-    [uploadFile]
+    [uploadFiles]
   );
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -147,18 +201,51 @@ export default function ProductForm({
     setDragOver(false);
   };
 
-  // ─── Manual URL paste (backward compatible) ─────────────
-  const handleImageUrlChange = (val: string) => {
-    setFormData((prev) => ({ ...prev, image_url: val.trim() }));
-    setImagePreviewError(false);
+  // ─── Image List Controls ─────────────────────────────────
+  const handleAddUrl = () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) return;
+    if (formData.images.includes(trimmed)) {
+      toast("That image URL is already added.");
+      setUrlInput("");
+      return;
+    }
+    appendImages([trimmed]);
+    setUrlInput("");
   };
 
-  // ─── Form Submit ────────────────────────────────────────
+  const moveImage = (fromIndex: number, toIndex: number) => {
+    setFormData((prev) => {
+      if (
+        toIndex < 0 ||
+        toIndex >= prev.images.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
+      const updated = [...prev.images];
+      const [moved] = updated.splice(fromIndex, 1);
+      updated.splice(toIndex, 0, moved);
+      return { ...prev, images: updated };
+    });
+  };
+
+  const setAsCover = (index: number) => {
+    moveImage(index, 0);
+  };
+
+  const removeImage = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index),
+    }));
+  };
+
+  // ─── Form Submit ─────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setInlineError(null);
 
-    // Validation
     if (!formData.name.trim()) {
       setInlineError("Product Name is required.");
       return;
@@ -175,6 +262,12 @@ export default function ProductForm({
       setInlineError("Stock must be 0 or a positive integer.");
       return;
     }
+
+    // Include any URL left in the manual input box so it is not lost on save
+    const pendingUrl = urlInput.trim();
+    const finalImages = pendingUrl
+      ? extractProductImages(null, [...formData.images, pendingUrl])
+      : formData.images;
 
     setSaving(true);
 
@@ -195,7 +288,8 @@ export default function ProductForm({
           category: formData.category,
           stock: numStock,
           description: formData.description.trim(),
-          image_url: formData.image_url.trim(),
+          images: finalImages,
+          image_url: finalImages[0] || "",
         }),
       });
 
@@ -235,7 +329,7 @@ export default function ProductForm({
         <p className="text-[13px] text-[#8A8780] mb-8">
           {mode === "new"
             ? "Enter the product details below to publish it to your store."
-            : "Update pricing, inventory, or image details."}
+            : "Update pricing, inventory, or gallery images."}
         </p>
 
         {inlineError && (
@@ -257,7 +351,7 @@ export default function ProductForm({
               onChange={(e) =>
                 setFormData({ ...formData, name: e.target.value })
               }
-              placeholder="e.g. Linen overshirt"
+              placeholder="e.g. 750W Mixer Grinder"
               className="w-full h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
             />
           </div>
@@ -282,12 +376,12 @@ export default function ProductForm({
                   onChange={(e) =>
                     setFormData({ ...formData, price: e.target.value })
                   }
-                  placeholder="2800"
+                  placeholder="2400"
                   className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors"
                 />
               </div>
               <p className="text-[11px] text-[#8A8780] mt-1">
-                Enter rupees (e.g. 2800). Stored automatically as paise.
+                Enter rupees (e.g. 2400). Stored automatically as paise.
               </p>
             </div>
 
@@ -301,7 +395,7 @@ export default function ProductForm({
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    category: e.target.value as any,
+                    category: e.target.value as ProductFormData["category"],
                   })
                 }
                 className="w-full h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors cursor-pointer"
@@ -337,13 +431,18 @@ export default function ProductForm({
             </p>
           </div>
 
-          {/* ─── Product Image ─────────────────────────────── */}
+          {/* ─── Product Images (Multi-image Upload + Reorder) ─── */}
           <div>
-            <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] mb-1.5 font-medium">
-              Product Image
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-[11px] uppercase tracking-wider text-[#8A8780] font-medium">
+                Product Images ({formData.images.length})
+              </label>
+              <span className="text-[11px] text-[#8A8780]">
+                First image is used as the product cover
+              </span>
+            </div>
 
-            {/* Upload Drop Zone */}
+            {/* Multi-file Upload Drop Zone */}
             <div
               onDrop={handleDrop}
               onDragOver={handleDragOver}
@@ -358,6 +457,7 @@ export default function ProductForm({
               <input
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
                 onChange={handleFileSelect}
                 className="hidden"
@@ -382,7 +482,6 @@ export default function ProductForm({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {/* Upload Icon */}
                   <div className="flex justify-center">
                     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#8A8780" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -391,87 +490,155 @@ export default function ProductForm({
                     </svg>
                   </div>
                   <p className="text-[13px] text-[#1A1A1A] font-medium">
-                    Click to upload or drag and drop
+                    Click to select or drag &amp; drop one or more images
                   </p>
                   <p className="text-[11px] text-[#8A8780]">
-                    JPEG, PNG, WebP, AVIF or GIF · Max 10 MB
+                    JPEG, PNG, WebP, AVIF or GIF · Max 10 MB per image (up to 12 images)
                   </p>
                 </div>
               )}
             </div>
 
-            {/* Upload progress bar */}
-            {uploading && uploadProgress > 0 && (
-              <div className="mt-1" />
-            )}
-
             {/* OR divider */}
             <div className="flex items-center gap-3 my-4">
               <div className="flex-1 h-[1px] bg-[#E5E4E0]" />
               <span className="text-[11px] text-[#8A8780] uppercase tracking-wider font-medium">
-                or paste URL
+                or add image URL
               </span>
               <div className="flex-1 h-[1px] bg-[#E5E4E0]" />
             </div>
 
-            {/* Manual URL input */}
-            <input
-              type="text"
-              value={formData.image_url}
-              onChange={(e) => handleImageUrlChange(e.target.value)}
-              placeholder="https://res.cloudinary.com/... or any image URL"
-              className="w-full h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors font-mono"
-            />
+            {/* Manual URL input + Add button */}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddUrl();
+                  }
+                }}
+                placeholder="https://res.cloudinary.com/... or any image URL"
+                className="flex-1 h-11 px-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleAddUrl}
+                disabled={!urlInput.trim()}
+                className="h-11 px-4 border border-[#E5E4E0] bg-[#F9F8F6] text-[12px] uppercase tracking-wider font-medium text-[#1A1A1A] hover:border-[#1A1A1A] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              >
+                + Add URL
+              </button>
+            </div>
 
-            {/* Image Preview */}
-            {formData.image_url && !imagePreviewError && (
-              <div className="mt-3 flex items-center gap-3 p-3 bg-[#F9F8F6] border border-[#E5E4E0]">
-                <div
-                  className="w-12 h-14 relative bg-[#F2F1EF] overflow-hidden border border-[#E5E4E0]"
-                  style={{ position: "relative", width: 48, height: 56, overflow: "hidden" }}
-                >
-                  <Image
-                    src={formData.image_url}
-                    alt="Preview"
-                    width={48}
-                    height={56}
-                    className="w-full h-full object-cover"
-                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    unoptimized
-                    onError={() => setImagePreviewError(true)}
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[11px] text-emerald-700 font-medium">
-                    ✓ Preview loaded
-                  </p>
-                  <p className="text-[10px] text-[#8A8780] truncate mt-0.5">
-                    {formData.image_url}
-                  </p>
-                </div>
-                {/* Remove button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormData((prev) => ({ ...prev, image_url: "" }));
-                    setImagePreviewError(false);
-                  }}
-                  className="flex-shrink-0 w-7 h-7 flex items-center justify-center text-[#8A8780] hover:text-red-600 hover:bg-red-50 transition-colors"
-                  title="Remove image"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-            )}
+            {/* Ordered Gallery Previews */}
+            {formData.images.length > 0 && (
+              <div className="mt-4 space-y-2.5">
+                {formData.images.map((imgUrl, index) => {
+                  const hasFailed = Boolean(failedPreviews[imgUrl]);
+                  return (
+                    <div
+                      key={imgUrl}
+                      className="flex items-center gap-3 p-3 bg-[#F9F8F6] border border-[#E5E4E0]"
+                    >
+                      <div
+                        className="w-12 h-14 relative bg-[#F2F1EF] overflow-hidden border border-[#E5E4E0] shrink-0"
+                        style={{
+                          position: "relative",
+                          width: 48,
+                          height: 56,
+                          overflow: "hidden",
+                        }}
+                      >
+                        {hasFailed ? (
+                          <div className="w-full h-full flex items-center justify-center text-[10px] text-red-600">
+                            Err
+                          </div>
+                        ) : (
+                          <Image
+                            src={imgUrl}
+                            alt={`Product image ${index + 1}`}
+                            width={48}
+                            height={56}
+                            className="w-full h-full object-cover"
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            unoptimized
+                            onError={() =>
+                              setFailedPreviews((prev) => ({
+                                ...prev,
+                                [imgUrl]: true,
+                              }))
+                            }
+                          />
+                        )}
+                      </div>
 
-            {/* Image preview error */}
-            {formData.image_url && imagePreviewError && (
-              <div className="mt-3 p-3 bg-red-50 border border-red-200 text-[12px] text-red-700 flex items-center gap-2">
-                <span>⚠️</span>
-                <span>Could not load preview. The URL may be invalid or inaccessible.</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-[#1A1A1A]">
+                            #{index + 1}
+                          </span>
+                          {index === 0 ? (
+                            <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider font-medium bg-[#1A1A1A] text-white">
+                              Cover
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setAsCover(index)}
+                              className="text-[11px] text-[#8A8780] hover:text-[#1A1A1A] underline underline-offset-2 cursor-pointer"
+                            >
+                              Make cover
+                            </button>
+                          )}
+                          {hasFailed && (
+                            <span className="text-[11px] text-red-600">
+                              Preview failed
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-[#8A8780] truncate mt-0.5 font-mono">
+                          {imgUrl}
+                        </p>
+                      </div>
+
+                      {/* Reorder & Remove buttons */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => moveImage(index, index - 1)}
+                          disabled={index === 0}
+                          title="Move up"
+                          className="w-7 h-7 flex items-center justify-center border border-[#E5E4E0] bg-white text-[#1A1A1A] hover:border-[#1A1A1A] disabled:opacity-30 cursor-pointer"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveImage(index, index + 1)}
+                          disabled={index === formData.images.length - 1}
+                          title="Move down"
+                          className="w-7 h-7 flex items-center justify-center border border-[#E5E4E0] bg-white text-[#1A1A1A] hover:border-[#1A1A1A] disabled:opacity-30 cursor-pointer"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeImage(index)}
+                          className="w-7 h-7 flex items-center justify-center text-[#8A8780] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          title="Remove image"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -487,7 +654,7 @@ export default function ProductForm({
               onChange={(e) =>
                 setFormData({ ...formData, description: e.target.value })
               }
-              placeholder="Describe materials, texture, craftsmanship..."
+              placeholder="Describe wattage, capacity, warranty, jars/accessories included, wholesale options..."
               className="w-full p-3.5 bg-white border border-[#E5E4E0] text-[13px] text-[#1A1A1A] placeholder:text-[#B0AEA8] focus:outline-none focus:border-[#1A1A1A] rounded-none transition-colors resize-y"
             />
           </div>

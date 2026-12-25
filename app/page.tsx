@@ -4,8 +4,7 @@ import ShopCatalog from "@/components/ShopCatalog";
 import type { Product, DatabaseProduct } from "@/lib/supabase";
 import { createServerClient } from "@/lib/supabase";
 import { STORE_INFO } from "@/lib/storeConfig";
-
-import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+import { formatDatabaseProduct } from "@/lib/resolveImageUrl";
 
 export const metadata: Metadata = {
   alternates: {
@@ -27,24 +26,7 @@ async function getProducts(): Promise<Product[]> {
     if (!error && data) {
       if (data.length > 0) {
         return Promise.all(
-          (data as DatabaseProduct[]).map(async (item) => {
-            let cleanUrl = item.image_url || "";
-            if (cleanUrl.includes("ibb.co") && !cleanUrl.includes("i.ibb.co")) {
-              cleanUrl = await resolveDirectImageUrl(cleanUrl);
-            }
-            return {
-              id: item.id,
-              name: item.name,
-              price: `₹${Math.round(item.price / 100).toLocaleString("en-IN")}`,
-              price_in_paise: item.price,
-              category: item.category,
-              image_url: cleanUrl,
-              stock: item.stock,
-              specs: (item as any).specs,
-              description: (item as any).description,
-              created_at: item.created_at,
-            };
-          })
+          (data as DatabaseProduct[]).map((item) => formatDatabaseProduct(item))
         );
       }
       return [];

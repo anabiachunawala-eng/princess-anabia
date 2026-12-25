@@ -3,7 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE_NAME, verifyAdminSession } from "@/lib/adminAuth";
 import { createServerClient } from "@/lib/supabase";
-import { resolveDirectImageUrl } from "@/lib/resolveImageUrl";
+import { validateAndNormalizeProductPayload } from "@/lib/validateProductPayload";
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,77 +14,15 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const { name, price, category, stock, description, image_url } = body;
-
-    if (!name || typeof name !== "string" || name.trim().length === 0) {
-      return NextResponse.json(
-        { error: "Product name is required" },
-        { status: 400 }
-      );
+    const validated = await validateAndNormalizeProductPayload(body, 10);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
-
-    if (name.trim().length > 150) {
-      return NextResponse.json(
-        { error: "Product name cannot exceed 150 characters" },
-        { status: 400 }
-      );
-    }
-
-    if (description && typeof description === "string" && description.length > 5000) {
-      return NextResponse.json(
-        { error: "Description cannot exceed 5,000 characters" },
-        { status: 400 }
-      );
-    }
-
-    if (image_url && typeof image_url === "string" && image_url.length > 1000) {
-      return NextResponse.json(
-        { error: "Image URL cannot exceed 1,000 characters" },
-        { status: 400 }
-      );
-    }
-
-    const numericPrice = Number(price);
-    if (isNaN(numericPrice) || numericPrice <= 0) {
-      return NextResponse.json(
-        { error: "Valid price in ₹ is required" },
-        { status: 400 }
-      );
-    }
-
-    const validCategories = ["clothing", "accessories", "home", "care"];
-    const normalizedCategory = (category || "").toLowerCase().trim();
-    if (!validCategories.includes(normalizedCategory)) {
-      return NextResponse.json(
-        { error: "Invalid category. Must be Clothing, Accessories, Home, or Care." },
-        { status: 400 }
-      );
-    }
-
-    const numericStock = stock !== undefined && stock !== null ? parseInt(String(stock), 10) : 10;
-    if (isNaN(numericStock) || numericStock < 0) {
-      return NextResponse.json(
-        { error: "Stock must be a non-negative number" },
-        { status: 400 }
-      );
-    }
-
-    // Convert rupees to paise (e.g. 2800 -> 280000)
-    const priceInPaise = Math.round(numericPrice * 100);
-
-    const resolvedImageUrl = await resolveDirectImageUrl(image_url);
 
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from("products")
-      .insert({
-        name: name.trim(),
-        price: priceInPaise,
-        category: normalizedCategory,
-        stock: numericStock,
-        description: description?.trim() || null,
-        image_url: resolvedImageUrl || null,
-      })
+      .insert(validated.data)
       .select()
       .single();
 
@@ -96,6 +34,10 @@ export async function POST(request: NextRequest) {
     // Bust Next.js cache so the live store updates immediately
     try {
       revalidatePath("/");
+      revalidatePath("/sitemap.xml");
+      if (data?.id) {
+        revalidatePath(`/product/${data.id}`);
+      }
       revalidateTag("products");
     } catch (e) {
       console.warn("Revalidation warning:", e);
@@ -103,7 +45,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, product: data }, { status: 201 });
   } catch (error: unknown) {
-    console.error("Error adding product:", error);
+    console.error("Error creating product:", error);
     const msg = error instanceof Error ? error.message : "Internal Server Error";
     return NextResponse.json({ error: msg }, { status: 500 });
   }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createServerClient, type DatabaseProduct, type Product } from "@/lib/supabase";
+import { createServerClient, type DatabaseProduct } from "@/lib/supabase";
+import { formatDatabaseProduct } from "@/lib/resolveImageUrl";
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -14,7 +15,6 @@ export async function GET(
 
     const supabase = createServerClient();
 
-    // Query product by id
     const { data, error } = await supabase
       .from("products")
       .select("*")
@@ -22,20 +22,7 @@ export async function GET(
       .maybeSingle();
 
     if (!error && data) {
-      const item = data as DatabaseProduct & { description?: string; specs?: string };
-      const rupees = Math.round(item.price / 100);
-      const product: Product = {
-        id: item.id,
-        name: item.name,
-        price: `₹${rupees.toLocaleString("en-IN")}`,
-        price_in_paise: item.price,
-        category: item.category,
-        image_url: item.image_url || "",
-        stock: item.stock,
-        specs: item.specs,
-        description: item.description,
-        created_at: item.created_at,
-      };
+      const product = await formatDatabaseProduct(data as DatabaseProduct);
       return NextResponse.json(product);
     }
 

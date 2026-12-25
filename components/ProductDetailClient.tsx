@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import toast from "react-hot-toast";
-import type { Product } from "@/lib/supabase";
+import { extractProductImages, type Product } from "@/lib/supabase";
 import { useCartStore } from "@/store/cartStore";
 import OrderModal from "@/components/OrderModal";
 import { getCategoryTheme, SOLID_BLUR_DATA_URL } from "@/lib/categoryTheme";
@@ -14,32 +14,42 @@ interface ProductDetailClientProps {
 }
 
 export default function ProductDetailClient({ product }: ProductDetailClientProps) {
-  const [imageError, setImageError] = useState(false);
-  const [fallbackDirect, setFallbackDirect] = useState(false);
+  const galleryImages = extractProductImages(product.image_url, product.images);
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [fallbackDirectUrls, setFallbackDirectUrls] = useState<Record<string, boolean>>({});
   const [added, setAdded] = useState(false);
   const [notifyModalOpen, setNotifyModalOpen] = useState(false);
 
   const catTheme = getCategoryTheme(product.category);
+  const safeIndex =
+    activeIndex >= 0 && activeIndex < galleryImages.length ? activeIndex : 0;
+  const activeUrl = galleryImages[safeIndex] || "";
 
-  // Directly load images from external CDNs (like Cloudinary, ImgBB) without serverless proxy delay
   const isDirectCdn = Boolean(
-    product.image_url && (product.image_url.includes("cloudinary.com") || product.image_url.includes("ibb.co") || product.image_url.includes("googleusercontent.com"))
+    activeUrl &&
+      (activeUrl.includes("cloudinary.com") ||
+        activeUrl.includes("ibb.co") ||
+        activeUrl.includes("googleusercontent.com"))
   );
+  const fallbackDirect = Boolean(activeUrl && fallbackDirectUrls[activeUrl]);
+  const imageError = Boolean(!activeUrl || failedImages[activeUrl]);
 
   const handleImageError = () => {
+    if (!activeUrl) return;
     if (!fallbackDirect && !isDirectCdn) {
-      // If serverless optimization timed out or failed, retry directly in browser
-      setFallbackDirect(true);
+      setFallbackDirectUrls((prev) => ({ ...prev, [activeUrl]: true }));
     } else {
-      // Direct load also failed or URL is invalid
-      setImageError(true);
+      setFailedImages((prev) => ({ ...prev, [activeUrl]: true }));
     }
   };
 
   const addItem = useCartStore((state) => state.addItem);
 
   const isOutOfStock = product.stock === 0;
-  const isLowStock = product.stock !== undefined && product.stock > 0 && product.stock < 5;
+  const isLowStock =
+    product.stock !== undefined && product.stock > 0 && product.stock < 5;
 
   let stockStatusDot = "bg-emerald-600";
   let stockStatusText = "In stock";
@@ -73,7 +83,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
         price: numericPrice,
         formatted_price: formattedPrice,
         specs: product.specs,
-        image_url: product.image_url,
+        image_url: galleryImages[0] || product.image_url,
       },
       1
     );
@@ -104,19 +114,24 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
           </Link>
         </div>
 
-        {/* Product Layout: 60% Image Left / 40% Details Right on Desktop */}
+        {/* Product Layout: 60% Image Gallery Left / 40% Details Right on Desktop */}
         <div className="flex flex-col lg:flex-row gap-12 lg:gap-16 items-start">
-          {/* Left Column (60% Desktop) - Full Width Image */}
-          <div className="w-full lg:w-[60%] flex-shrink-0">
+          {/* Left Column (60% Desktop) - Gallery */}
+          <div className="w-full lg:w-[60%] flex-shrink-0 space-y-3">
             <div className="aspect-[4/5] w-full bg-[var(--ghost)] overflow-hidden relative border border-[var(--line)]/70">
-              {imageError || !product.image_url ? (
+              {imageError ? (
                 <div className="w-full h-full bg-[var(--ghost)] flex items-center justify-center text-[var(--muted)] text-[13px] select-none">
                   Image unavailable
                 </div>
               ) : (
                 <Image
-                  src={product.image_url}
-                  alt={product.name}
+                  key={activeUrl}
+                  src={activeUrl}
+                  alt={
+                    galleryImages.length > 1
+                      ? `${product.name} — view ${safeIndex + 1}`
+                      : product.name
+                  }
                   fill
                   priority
                   placeholder={fallbackDirect ? undefined : "blur"}
@@ -127,7 +142,76 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
                   className="object-cover object-center"
                 />
               )}
+
+              {galleryImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous image"
+                    onClick={() =>
+                      setActiveIndex(
+                        (safeIndex - 1 + galleryImages.length) %
+                          galleryImages.length
+                      )
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-[var(--surface)]/90 border border-[var(--line)] text-[var(--ink)] hover:border-[var(--ink)] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next image"
+                    onClick={() =>
+                      setActiveIndex((safeIndex + 1) % galleryImages.length)
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-[var(--surface)]/90 border border-[var(--line)] text-[var(--ink)] hover:border-[var(--ink)] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    ›
+                  </button>
+                </>
+              )}
             </div>
+
+            {galleryImages.length > 1 && (
+              <div
+                className="flex flex-wrap gap-2.5"
+                role="tablist"
+                aria-label="Product image thumbnails"
+              >
+                {galleryImages.map((imgUrl, idx) => {
+                  const isActive = idx === safeIndex;
+                  const directThumb = Boolean(
+                    imgUrl.includes("cloudinary.com") ||
+                      imgUrl.includes("ibb.co") ||
+                      imgUrl.includes("googleusercontent.com")
+                  );
+                  return (
+                    <button
+                      key={imgUrl}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`View image ${idx + 1}`}
+                      onClick={() => setActiveIndex(idx)}
+                      className={`relative w-16 h-20 overflow-hidden border transition-all cursor-pointer ${
+                        isActive
+                          ? "border-[var(--ink)] ring-1 ring-[var(--ink)]"
+                          : "border-[var(--line)] opacity-75 hover:opacity-100"
+                      }`}
+                    >
+                      <Image
+                        src={imgUrl}
+                        alt={`${product.name} thumbnail ${idx + 1}`}
+                        fill
+                        sizes="64px"
+                        unoptimized={directThumb}
+                        className="object-cover"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Right Column (40% Desktop) - Product Info */}
@@ -176,7 +260,7 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
             {product.description && (
               <div className="mb-8">
                 <span className="text-[11px] uppercase tracking-wider text-[var(--muted)] block mb-1.5">
-                  About this edition
+                  Product details
                 </span>
                 <p className="text-[14px] leading-relaxed text-[var(--muted)] font-normal whitespace-pre-line">
                   {product.description}
@@ -216,19 +300,19 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
               </button>
             )}
 
-            {/* Minimal Editorial Care Note */}
+            {/* Wholesale & Retail Store Notes */}
             <div className="mt-10 pt-6 border-t border-[var(--line)] flex flex-col space-y-3 text-[12px] text-[var(--muted)]">
               <div className="flex items-center gap-2">
                 <span className="text-[var(--ink)]">✓</span>
-                <span>Small-batch artisanal production</span>
+                <span>Available for both retail &amp; wholesale orders</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[var(--ink)]">✓</span>
-                <span>Plastic-free, unbleached paper packaging</span>
+                <span>Securely packed for safe local &amp; outstation dispatch</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[var(--ink)]">✓</span>
-                <span>Dispatched within 48 hours via carbon-neutral courier</span>
+                <span>Direct GST invoice billing from Princess Anabia, Mumbra</span>
               </div>
             </div>
           </div>

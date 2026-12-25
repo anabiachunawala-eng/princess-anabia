@@ -7,7 +7,6 @@ import "@/styles/globals.css";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
-  weight: ["400", "600"],
   variable: "--font-playfair",
   display: "swap",
 });
@@ -63,6 +62,7 @@ const storeJsonLd = {
   email: STORE_INFO.email,
   vatID: STORE_INFO.gstin,
   priceRange: "₹",
+  sameAs: [STORE_INFO.instagram],
   hasMap: STORE_INFO.mapsLink,
   address: {
     "@type": "PostalAddress",

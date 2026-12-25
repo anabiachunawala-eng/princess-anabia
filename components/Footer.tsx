@@ -1,3 +1,4 @@
+import Link from "next/link";
 import StoreLocationMap from "@/components/StoreLocationMap";
 import { STORE_INFO } from "@/lib/storeConfig";
 
@@ -6,8 +7,8 @@ export default function Footer() {
     <footer className="w-full bg-[var(--bg)] border-t border-[var(--line)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-8 pb-8 border-b border-[var(--line)]">
-          {/* Left: Store Details & GSTIN */}
-          <div className="space-y-2 max-w-md">
+          {/* Left: Store Details, Links, Instagram & GSTIN */}
+          <div className="space-y-2.5 max-w-md">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
               <span className="text-[11px] uppercase tracking-[0.16em] text-[var(--accent)] font-medium">
@@ -30,6 +31,25 @@ export default function Footer() {
                 className="hover:text-[var(--accent)] transition-colors"
               >
                 {STORE_INFO.email}
+              </a>
+            </div>
+            <div className="pt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px]">
+              <Link href="/" className="text-[var(--ink)] hover:text-[var(--accent)] transition-colors">
+                Shop
+              </Link>
+              <Link href="/about" className="text-[var(--ink)] hover:text-[var(--accent)] transition-colors">
+                About
+              </Link>
+              <Link href="/contact" className="text-[var(--ink)] hover:text-[var(--accent)] transition-colors">
+                Contact
+              </Link>
+              <a
+                href={STORE_INFO.instagram}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[var(--accent)] hover:underline underline-offset-4 font-medium"
+              >
+                Check out our Instagram ↗
               </a>
             </div>
           </div>

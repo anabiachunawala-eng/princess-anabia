@@ -19,6 +19,8 @@ export const STORE_INFO = {
   gstin: "27COWPC5045P1Z6",
   email: "zaidchunawala123@gmail.com",
   whatsapp: "+91 9870804080",
+  instagram: "https://www.instagram.com/__princess__anabia__/",
+  instagramHandle: "@__princess__anabia__",
   address: "Shop No. 8, Elite B Wing, MM Valley Road, Mumbra, Thane, Maharashtra 400612",
   structuredAddress: {
     streetAddress: "Shop No. 8, Elite B Wing, MM Valley Road, Mumbra",

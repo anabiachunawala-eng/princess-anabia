@@ -196,6 +196,17 @@ export default function ContactPage() {
                   {STORE_INFO.whatsapp}
                 </a>
               </p>
+              <p className="text-[var(--muted)]">
+                Instagram:{" "}
+                <a
+                  href={STORE_INFO.instagram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--accent)] hover:underline underline-offset-2 font-medium"
+                >
+                  Check out our Instagram ↗
+                </a>
+              </p>
             </div>
           </div>
 
