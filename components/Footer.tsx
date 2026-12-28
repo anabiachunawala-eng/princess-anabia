@@ -43,6 +43,9 @@ export default function Footer() {
               <Link href="/contact" className="text-[var(--ink)] hover:text-[var(--accent)] transition-colors">
                 Contact
               </Link>
+              <Link href="/privacy-policy" className="text-[var(--ink)] hover:text-[var(--accent)] transition-colors">
+                Privacy Policy
+              </Link>
               <a
                 href={STORE_INFO.instagram}
                 target="_blank"
