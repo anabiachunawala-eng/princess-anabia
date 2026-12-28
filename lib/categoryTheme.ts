@@ -52,9 +52,24 @@ export const CATEGORY_THEMES: Record<string, CategoryThemeStyle> = {
   },
 };
 
+export function normalizeCategoryKey(category?: string | null): string {
+  return (category ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function formatCategoryLabel(category: string): string {
+  const cleaned = category.trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  // Title-case if the label is entirely lowercase (e.g. "care" -> "Care")
+  if (cleaned === cleaned.toLowerCase()) {
+    return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  return cleaned;
+}
+
 export function getCategoryTheme(category?: string | null): CategoryThemeStyle {
-  if (!category) return DEFAULT_THEME;
-  return CATEGORY_THEMES[category.toLowerCase()] ?? DEFAULT_THEME;
+  const key = normalizeCategoryKey(category);
+  if (!key) return DEFAULT_THEME;
+  return CATEGORY_THEMES[key] ?? DEFAULT_THEME;
 }
 
 // 1x1 SVG with #F2EDE5 solid color base64 encoded for instant blurDataURL
